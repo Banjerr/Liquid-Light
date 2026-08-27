@@ -1,0 +1,187 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    overflow: hidden;
+    background-color: #000;
+    font-family: 'Courier New', monospace;
+    color: #4ff;
+    position: relative;
+    height: 100vh;
+    width: 100vw;
+}
+
+#canvas-container {
+    display: block !important;
+    width: 100vw;
+    height: 100vh;
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    pointer-events: none;
+    /* Let clicks pass through to canvas */
+}
+
+/* Overlay containers */
+.overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+}
+
+/* Start Screen - Welcome */
+.start-overlay {
+    padding: 40px;
+    text-align: center;
+}
+
+#loader {
+    background: #000;
+    color: #4ff;
+    font-size: 1.5rem;
+    padding: 20px;
+    position: absolute;
+    top: 20%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 9998;
+}
+
+/* Start Screen Typography */
+.start-overlay h1 {
+    color: #4ff;
+    font-size: 3rem;
+    margin-bottom: 20px;
+    letter-spacing: 5px;
+    text-transform: uppercase;
+    text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+    max-width: 90%;
+}
+
+/* Initialize Button */
+.btn-start {
+    background: #00ffff;
+    border: none;
+    padding: 15px 40px;
+    cursor: pointer;
+    font-weight: bold;
+    color: #000;
+    border-radius: 5px;
+    font-size: 1.2rem;
+    transition: all 0.3s ease;
+    box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+}
+
+.btn-start:hover {
+    background: #fff;
+    box-shadow: 0 0 25px rgba(0, 255, 255, 0.8);
+    transform: scale(1.05);
+}
+
+/* UI Controls Panel */
+.ui-overlay {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    color: #4ff;
+    background: rgba(0, 0, 0, 0.85);
+    padding: 20px;
+    border-radius: 4px;
+    pointer-events: auto;
+    z-index: 100;
+    max-width: 300px;
+    min-width: 250px;
+}
+
+.ui-overlay h3 {
+    margin-bottom: 15px;
+    color: #0ff;
+    font-size: 1.1rem;
+    border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+    padding-bottom: 8px;
+}
+
+/* Range Sliders */
+input[type=range] {
+    width: 100%;
+    accent-color: #00ffff;
+    cursor: pointer;
+    margin: 10px 0;
+    background: transparent;
+}
+
+.btn-toggle {
+    background: #333;
+    color: #fff;
+    border: none;
+    padding: 10px 20px;
+    cursor: pointer;
+    border-radius: 3px;
+    margin-top: 15px;
+    font-size: 0.9rem;
+    transition: all 0.3s ease;
+}
+
+.btn-toggle:hover {
+    background: #444;
+    box-shadow: 0 0 10px rgba(79, 255, 255, 0.3);
+}
+
+.btn-reset {
+    background: #555;
+    color: #ccc;
+    border: none;
+    padding: 10px 20px;
+    cursor: pointer;
+    border-radius: 3px;
+    margin-top: 10px;
+    font-size: 0.9rem;
+    transition: all 0.3s ease;
+}
+
+.btn-reset:hover {
+    background: #666;
+    color: #fff;
+    box-shadow: 0 0 10px rgba(79, 255, 255, 0.3);
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .start-overlay h1 {
+        font-size: 2rem;
+        max-width: 95%;
+    }
+
+    .btn-start {
+        padding: 12px 30px;
+        font-size: 1rem;
+    }
+}
+
+/* Animation for initial load */
+@keyframes pulse {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0.7;
+    }
+}
+
+.overlay {
+    animation: pulse 2s ease-in-out infinite;
+    flex-direction: column;
+}

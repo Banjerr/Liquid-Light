@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Liquid Light Phase 1</title>
+    <link rel="stylesheet" href="index.css">
+</head>
+
+<body style="margin: 0; overflow: hidden;">
+
+    <!-- Loading Screen -->
+    <div id="loader" class="overlay" style="z-index: 9999; background: #000;">Loading...</div>
+
+    <!-- Start Overlay -->
+    <div id="start-screen" class="overlay start-overlay" style="z-index: 10000; position: fixed;">
+        <h1 style="color: #4ff; font-family: monospace; text-align: center;">LIQUID LIGHT SYSTEM</h1>
+        <button id="start-btn" class="btn-start">INITIALIZE</button>
+    </div>
+
+    <!-- UI Controls -->
+    <div id="ui-layer" class="ui-overlay">
+        <h3 style="margin-bottom: 15px; color: #0ff;">SYSTEM CONTROLS</h3>
+
+        <div style="margin-bottom: 10px;"><label>Bass:</label><input type="range" id="bass-sens" min="0" max="100"
+                value="70"></div>
+        <div style="margin-bottom: 10px;"><label>Mid:</label><input type="range" id="mid-sens" min="0" max="100"
+                value="30"></div>
+        <div style="margin-bottom: 10px;"><label>Speed:</label><input type="range" id="time-speed" min="1" max="10"
+                value="5"></div>
+
+        <button id="toggle-ui" class="btn-toggle">Toggle UI</button>
+        <button id="reset-visuals" class="btn-reset" style="margin-top: 10px;">RESET SETTINGS</button>
+    </div>
+
+    <!-- WebGL Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Three.js Library -->
+    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+    <!-- Main App Script -->
+    <script src="index.js"></script>
+</body>
+
+</html>

@@ -1,252 +1,299 @@
-// === STATE ===
+// ✅ Vertex Shader: Standard pass-through
+const vertexShader = `
+    varying vec2 vUv;
+    void main() {
+        gl_Position = vec4(position, 1.0);
+        vUv = uv;
+    }
+`;
+
+// ✅ Fragment Shader: Direction fixed!
+const fragmentShader = `
+    precision highp float;
+
+    varying vec2 vUv;
+    
+    uniform float u_time;
+    uniform float u_bassSpeed;
+    uniform float u_vignetteSize; 
+    uniform int u_flowDir; // 1 for CW, -1 for CCW
+
+    void main() {
+        // Center UV coordinates around 0,0
+        vec2 uv = vUv * 2.0 - 1.0;
+        
+        // --- VIGNETTE LOGIC (The Frame) ---
+        float dist = length(uv);
+        // Fade out logic based on vignette size slider
+        float vignetteFade = smoothstep(1.5 / u_vignetteSize, 2.0 / u_vignetteSize + 0.8, dist); 
+        
+        // --- ROTATION LOGIC (The Spin) ---
+        // FIXED: Now multiplies angle by flowDirection
+        float angle = u_time * u_bassSpeed * 0.2 * float(u_flowDir); 
+        
+        float s = sin(angle);
+        float c = cos(angle);
+        
+        // Rotate UVs based on bass speed and direction
+        vec2 rotatedUV = vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y) / u_vignetteSize; 
+        
+        // --- ORGANIC PATTERN GENERATION (Trigonometry-based blobs) ---
+        // Create multiple layers of sine waves for organic blob-like shapes
+        
+        float layer1 = sin(rotatedUV.x * 3.0 + rotatedUV.y * 2.0 + u_time * 0.5);
+        float layer2 = sin(rotatedUV.x * 4.0 - rotatedUV.y * 3.0 + u_time * 0.3);
+        float layer3 = sin(rotatedUV.x * 2.0 + rotatedUV.y * 4.0 + u_time * 0.8);
+        
+        // Combine layers to create organic shapes
+        float blobPattern = layer1 + layer2 + layer3;
+        
+        // Add some noise-like randomness
+        float hash = fract(sin(dot(rotatedUV.xy, vec2(12.9898,78.233))) * 43758.5453);
+        float blobPatternNoisy = blobPattern + hash * 0.3;
+        
+        // Threshold to create distinct shapes
+        float shapeMask = step(0.0, blobPatternNoisy);
+        
+        // Add smooth transitions
+        float shapeSmooth = smoothstep(-0.5, 0.5, blobPatternNoisy) * 0.8 + 0.2;
+        
+        // --- COLOR GENERATION (The Blobs) ---
+        
+        // Combine colors: Dark background -> Cyan Liquid -> Bright Highlights
+        vec3 baseColor = vec3(0.05, 0.6, 0.8); // Teal liquid center
+        vec3 darkColor = vec3(0.02, 0.1, 0.2); // Black outer edges
+        
+        // Mix colors based on shape and vignette
+        vec3 finalColor = mix(darkColor, baseColor, shapeSmooth * (1.0 - vignetteFade) + vignetteFade * 0.4);
+        
+        // Add glow effect
+        finalColor += vignetteFade * vec3(0.0, 0.2, 0.5) * 0.3;
+        
+        gl_FragColor = vec4(finalColor, 1.0);
+    }
+`;
+
 const State = {
     isInit: false,
-    bassSensitivity: 0.5,
-    midSensitivity: 0.3,
+    bassSensitivity: 2.0, // Starting at 2 for subtle movement
     timeSpeed: 1.0,
-    baseColor: new THREE.Color('#00ffff'),
+    vignetteSize: 2.0,
+    audioCtx: null,
     renderer: null,
-    mesh: null,
     scene: null,
     camera: null,
-    clock: null
+    mesh: null,
+    material: null,
+    clock: null,
+    flowDirection: 1 // Default Clockwise
 };
 
-// === SETUP CANVAS AND APPEND TO DOM ===
-function setupCanvasAndRenderer() {
+function setupRenderer() {
     const canvas = document.createElement('canvas');
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
-    canvas.style.width = '100vw';
-    canvas.style.height = '100vh';
-    canvas.style.display = 'block';
-    
     const container = document.getElementById('canvas-container');
-    if (!container) {
-        console.error('❌ Canvas container not found! Creating fallback.');
-        return null;
-    }
-    
+    if (!container) return null;
     container.appendChild(canvas);
-    console.log('✅ Canvas created:', canvas.width, 'x', canvas.height);
-    
-    const renderer = new THREE.WebGLRenderer({ 
+
+    State.renderer = new THREE.WebGLRenderer({
         canvas: canvas,
-        antialias: true,
+        antialias: false,
         preserveDrawingBuffer: false
     });
-    
-    renderer.setSize(canvas.width, canvas.height);
-    console.log('✅ WebGL renderer created');
-    
-    return renderer;
+
+    State.renderer.setClearColor(0x000000);
+    State.renderer.setSize(canvas.width, canvas.height);
+    return State.renderer;
 }
 
-// === SETUP SCENE AND CAMERA ===
-function setupSceneAndCamera(renderer) {
-    if (!renderer) return null;
-    
-    State.scene = new THREE.Scene();
-    State.scene.background = new THREE.Color('#000');
-    console.log('✅ Scene created with black background');
-    
-    const aspectRatio = renderer.domElement.width / renderer.domElement.height;
-    State.camera = new THREE.PerspectiveCamera(75, aspectRatio, 0.1, 1000);
-    State.camera.position.z = 5; // Critical: Move camera back to see mesh
-    console.log('✅ Camera created at position Z=5');
-    
-    return State.camera;
-}
+function setupCameraAndMesh(renderer) {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const aspect = width / height;
+    const frustumSize = 2.0;
 
-// === SETUP MESH ===
-function setupMesh(renderer, scene) {
-    if (!renderer || !scene) return null;
-    
-    const geometry = new THREE.PlaneGeometry(20, 20);
-    const material = new THREE.MeshBasicMaterial({ 
-        color: State.baseColor,
+    State.camera = new THREE.OrthographicCamera(
+        -frustumSize * aspect, frustumSize * aspect, frustumSize, -frustumSize, 0.1, 1000.0
+    );
+
+    State.camera.position.z = 2.0;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#000000');
+
+    // Plane Geometry that fills the orthographic view
+    const geometry = new THREE.PlaneGeometry(4 * frustumSize, 2 * frustumSize);
+
+    State.material = new THREE.ShaderMaterial({
+        uniforms: {
+            u_time: { value: 0.0 },
+            u_bassSpeed: { value: 0.0 },
+            u_vignetteSize: { value: State.vignetteSize },
+            u_flowDir: { value: State.flowDirection }
+        },
+        vertexShader: vertexShader,
+        fragmentShader: fragmentShader,
         side: THREE.DoubleSide,
-        depthWrite: false // Important for additive blending
+        depthWrite: false,
+        transparent: false
     });
-    
-    State.mesh = new THREE.Mesh(geometry, material);
-    scene.add(State.mesh);
-    
-    State.mesh.rotation.x = Math.PI / 2; // Face camera correctly
-    console.log('✅ Mesh created, added to scene, and rotated');
-    
-    return State.mesh;
+
+    State.mesh = new THREE.Mesh(geometry, State.material);
+    State.scene = scene;
+    State.scene.add(State.mesh);
+
+    return { scene: State.scene, camera: State.camera };
 }
 
-// === SETUP UI LISTENERS ===
 function setupInputs() {
+    // 1. Vignette Slider
+    const vignetteSizeInput = document.getElementById('vignette-size');
+    if (vignetteSizeInput) {
+        vignetteSizeInput.addEventListener('input', (e) => {
+            State.vignetteSize = parseFloat(e.target.value);
+            if (State.material) {
+                State.material.uniforms.u_vignetteSize.value = State.vignetteSize;
+            }
+        });
+    }
+
+    // 2. Bass/Speed Slider (Controls Blob Movement)
     const bassInput = document.getElementById('bass-sens');
     if (bassInput) {
         bassInput.addEventListener('input', (e) => {
-            State.bassSensitivity = parseFloat(e.target.value);
-            console.log('Bass slider changed:', State.bassSensitivity);
+            const val = parseFloat(e.target.value);
+            State.bassSensitivity = val;
+            console.log('Bass/Speed changed:', val);
+            // Pass this directly to the shader
+            if (State.material) {
+                State.material.uniforms.u_bassSpeed.value = val * 0.15;
+            }
         });
     }
 
-    const midInput = document.getElementById('mid-sens');
-    if (midInput) {
-        midInput.addEventListener('input', (e) => {
-            State.midSensitivity = parseFloat(e.target.value);
-            console.log('Mid slider changed:', State.midSensitivity);
+    // 3. Flow Direction Buttons (FIXED TO WORK NOW)
+    const dir1Btn = document.getElementById('dir-1');
+    if (dir1Btn) {
+        dir1Btn.addEventListener('click', () => {
+            State.flowDirection = 1;
+            console.log('Flow: Clockwise');
+            if (State.material) State.material.uniforms.u_flowDir.value = 1;
         });
     }
 
-    const timeInput = document.getElementById('time-speed');
-    if (timeInput) {
-        timeInput.addEventListener('input', (e) => {
-            State.timeSpeed = parseFloat(e.target.value);
-            console.log('Time slider changed:', State.timeSpeed);
+    const dir2Btn = document.getElementById('dir-2');
+    if (dir2Btn) {
+        dir2Btn.addEventListener('click', () => {
+            State.flowDirection = -1;
+            console.log('Flow: Counter-Clockwise');
+            if (State.material) State.material.uniforms.u_flowDir.value = -1;
         });
     }
 
-    // Reset button
-    const resetBtn = document.getElementById('reset-visuals');
-    if (resetBtn && State.mesh) {
-        resetBtn.addEventListener('click', () => {
-            State.bassSensitivity = 0.5;
-            State.midSensitivity = 0.3;
-            State.timeSpeed = 1.0;
-            State.material.color.setHex(0x00ffff);
-            console.log('🔄 Visuals reset');
-        });
-    }
-
-    // Toggle UI button
+    // 4. UI Controls (Fixed variable declaration here)
     const toggleBtn = document.getElementById('toggle-ui');
     if (toggleBtn) {
         toggleBtn.addEventListener('click', () => {
             const uiLayer = document.getElementById('ui-layer');
-            if (uiLayer) {
-                uiLayer.style.display = uiLayer.style.display === 'none' ? 'block' : 'none';
-                console.log(uiLayer.style.display === 'none' ? 'UI shown' : 'UI hidden');
+            uiLayer.style.display = uiLayer.style.display === 'none' ? 'block' : 'none';
+        });
+    }
+
+    const resetBtn = document.getElementById('reset-visuals');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            State.bassSensitivity = 2.0;
+            State.vignetteSize = 2.0;
+            vignetteSizeInput.value = 2.0;
+            bassInput.value = 2;
+            if (State.material) {
+                State.material.uniforms.u_bassSpeed.value = 0.3;
+                State.material.uniforms.u_vignetteSize.value = 2.0;
             }
         });
     }
 }
 
-// === INIT FUNCTION (ALL Three.js Setup Here) ===
-function init() {
-    console.log('🚀 Initializing Three.js...');
-    
-    try {
-        // Step 1: Create canvas element and append to DOM
-        const renderer = setupCanvasAndRenderer();
-        if (!renderer) {
-            throw new Error('Failed to create WebGL renderer');
-        }
-        
-        State.renderer = renderer;
-        
-        // Step 2: Setup scene and camera
-        const camera = setupSceneAndCamera(renderer);
-        if (!camera) {
-            throw new Error('Failed to create scene/camera');
-        }
-        
-        // Step 3: Create and add mesh
-        const mesh = setupMesh(renderer, State.scene);
-        if (!mesh) {
-            throw new Error('Failed to create mesh');
-        }
-        
-        // Step 4: Setup UI listeners
-        setupInputs();
-        
-        // Step 5: Hide overlays
-        const loader = document.getElementById('loader');
-        if (loader) loader.style.display = 'none';
-        
-        const startScreen = document.getElementById('start-screen');
-        if (startScreen) startScreen.style.display = 'none';
-        
-        console.log('✅ All Three.js objects created successfully!');
-        
-        // Step 6: Start animation loop
-        State.clock = new THREE.Clock();
-        
-        function animate() {
-            requestAnimationFrame(animate);
-            
-            const elapsedTime = State.clock.getElapsedTime();
-            
-            if (State.mesh) {
-                State.mesh.rotation.x += 0.01 * State.timeSpeed;
-                State.mesh.rotation.y += 0.01 * State.timeSpeed;
-            }
-            
-            State.renderer.render(State.scene, State.camera);
-        }
-        
-        animate();
-        
-        // Step 7: Initialize audio context (after user gesture)
-        initAudio();
-        
-        console.log('🎨 Initialization complete - visuals should now be visible!');
-    } catch (err) {
-        console.error('❌ Initialization failed:', err.message);
-        document.getElementById('loader').style.display = 'none';
-    }
-}
-
-// === WINDOW RESIZE HANDLER ===
-window.addEventListener('resize', () => {
-    if (!State.renderer || !State.camera) return;
-    
+function handleResize() {
+    if (!State.camera || !State.renderer) return;
     const width = window.innerWidth;
     const height = window.innerHeight;
-    
-    State.camera.aspect = width / height;
-    State.camera.updateProjectionMatrix();
-    
-    const canvas = State.renderer.domElement;
-    canvas.width = width;
-    canvas.height = height;
-    canvas.style.width = '100vw';
-    canvas.style.height = '100vh';
-    
-    State.renderer.setSize(width, height);
-    console.log('📐 Window resized to:', width, 'x', height);
-});
+    const aspect = width / height;
+    const frustumSize = 2.0;
 
-// === AUDIO CONTEXT ===
-function initAudio() {
-    try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (State.audioCtx) return; // Already initialized
-        
-        State.audioCtx = new AudioContext();
-        console.log('✅ Audio Context initialized');
-        
-        // Resume if suspended (some browsers autoplay policy)
-        if (State.audioCtx.state === 'suspended') {
-            State.audioCtx.resume().catch(err => 
-                console.error('Audio resume failed:', err)
-            );
-        }
-    } catch (err) {
-        console.error('❌ Audio initialization failed:', err);
+    State.camera.left = -frustumSize * aspect;
+    State.camera.right = frustumSize * aspect;
+    State.camera.top = frustumSize;
+    State.camera.bottom = -frustumSize;
+    State.camera.updateProjectionMatrix();
+    State.renderer.setSize(width, height);
+}
+
+function initClock() {
+    State.clock = new THREE.Clock();
+}
+
+// Animation Loop
+function animate() {
+    requestAnimationFrame(animate);
+
+    const elapsedTime = State.clock.getElapsedTime();
+
+    // Update Shader Time
+    if (State.material) {
+        State.material.uniforms.u_time.value = elapsedTime;
+    }
+
+    if (State.scene && State.camera && State.renderer) {
+        State.renderer.render(State.scene, State.camera);
     }
 }
 
-// === START BUTTON HANDLER ===
-document.getElementById('start-btn').addEventListener('click', () => {
-    console.log('👆 Start button clicked! Calling init()...');
-    
-    // Prevent re-initialization
-    if (State.isInit) {
-        console.log('System already initialized');
-        return;
-    }
-    
-    State.isInit = true;
-    init();
-});
+function init() {
+    try {
+        console.log('🚀 Starting Phase 2 Initialization...');
+        const renderer = setupRenderer();
+        const { scene, camera } = setupCameraAndMesh(renderer);
 
-// === DEBUG LOGS ===
-console.log('🚀 Liquid Light System ready - click "Start" to initialize');
+        State.scene = scene;
+        State.camera = camera;
+
+        const uiLayer = document.getElementById('ui-layer');
+        if (uiLayer) {
+            setupInputs(); // Only called once
+        }
+
+        initClock();
+        animate();
+
+        // Remove Loading Screens
+        const loader = document.getElementById('loader');
+        if (loader) loader.style.display = 'none';
+
+        const startScreen = document.getElementById('start-screen');
+        if (startScreen) startScreen.style.display = 'none';
+
+        uiLayer.style.display = 'block';
+
+    } catch (err) {
+        console.error('❌ Initialization failed:', err);
+    }
+}
+
+window.addEventListener('resize', handleResize);
+
+document.getElementById('start-btn').addEventListener('click', () => {
+    if (!State.isInit) {
+        State.isInit = true;
+        init();
+
+        // Audio Context Setup
+        try {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (window.AudioContext && !State.audioCtx) {
+                State.audioCtx = new AudioContext();
+            }
+        } catch (err) { console.log("Audio not supported"); }
+    }
+});

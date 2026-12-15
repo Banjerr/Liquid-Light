@@ -1,51 +1,90 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <title>Liquid Light - Phase 2 (Flow Fixed)</title>
-    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
-    <script src="./index.js" defer></script>
-    <link rel="stylesheet" href="./index.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070d">
+  <meta name="description" content="A live, touchable liquid-light projection.">
+  <title>Liquid Light — Live Visualizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./index.css">
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
+  <script src="./index.js" defer></script>
 </head>
+<body>
+  <main id="stage" aria-label="Liquid light visualizer">
+    <div id="canvas-container" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
 
-<body style="margin: 0; overflow: hidden;">
+    <header class="brand" aria-label="Liquid Light">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>LIQUID <b>LIGHT</b></span>
+    </header>
 
-    <div id="loader">Loading Liquid Light...</div>
+    <div class="live-badge"><span class="live-dot"></span> LIVE VISUAL</div>
 
-    <!-- Start Screen -->
-    <div id="start-screen" class="overlay start-overlay"
-        style="background: rgba(0, 0, 0, 0.9); backdrop-filter: blur(5px); z-index: 10000;">
-        <h1
-            style="color: #4ff; font-size: 3rem; margin-bottom: 20px; letter-spacing: 5px; text-transform: uppercase; text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);">
-            LIQUID LIGHT<br><span style="font-size: 0.5em; color: #fff;">PHASE 2</span></h1>
-        <button id="start-btn" class="btn-start">INITIALIZE SYSTEM</button>
-    </div>
+    <section id="start-screen" class="start-screen" aria-labelledby="welcome-title">
+      <div class="start-card">
+        <p class="eyebrow">AN ANALOG DREAM, IN MOTION</p>
+        <h1 id="welcome-title">Let it<br><em>flow.</em></h1>
+        <p class="intro">A little oil, a little light. Drag across the frame to stir the color.</p>
+        <button id="start-btn" class="primary-button" type="button">
+          <span class="play-icon" aria-hidden="true">▶</span> Enter the show
+        </button>
+        <p class="start-footnote">HEADPHONES OPTIONAL · SOUND INPUT NOT CONNECTED</p>
+      </div>
+      <div class="start-orbit" aria-hidden="true"></div>
+    </section>
 
-    <!-- UI Controls -->
-    <div id="ui-layer" class="ui-overlay" style="display:none;">
-        <h3>SYSTEM CONTROLS (Phase 2)</h3>
+    <aside id="ui-layer" class="control-panel" aria-label="Visual controls" hidden>
+      <div class="panel-heading">
+        <div><p class="eyebrow">THE MIX</p><h2>Shape the light</h2></div>
+        <button id="toggle-ui" class="icon-button" type="button" aria-label="Hide controls" title="Hide controls">×</button>
+      </div>
 
-        <div style="margin-bottom: 5px;"><label>Bass/Speed:</label><input type="range" id="bass-sens" min="0" max="10"
-                value="2"></div>
-        <div style="margin-bottom: 5px;"><label>Vignette Size:</label><input type="range" id="vignette-size" min="0.3"
-                max="4.0" value="2.0"></div>
+      <label class="field-label" for="preset-select">Color mood</label>
+      <select id="preset-select" class="select-control">
+        <option value="midnight">Midnight lagoon</option>
+        <option value="ultraviolet">Ultraviolet</option>
+        <option value="heatwave">Heatwave</option>
+        <option value="custom">Custom colors</option>
+      </select>
 
-        <div style="margin-bottom: 15px; color: #fff; font-size: 0.9rem;">
-            <label>Flow Direction:</label><br>
-            <button id="dir-1" class="btn-toggle"
-                style="margin-bottom:2px; margin-right:2px; background:#333; border:1px solid #4ff;">Clockwise</button><br>
-            <button id="dir-2" class="btn-toggle"
-                style="background:#333; width:auto; display:inline-block;">Counter-CW</button>
-        </div>
+      <div class="color-row">
+        <label class="color-field" for="color-bg"><span>Deep oil</span><input type="color" id="color-bg" value="#071c35" aria-label="Deep oil color"></label>
+        <label class="color-field" for="color-blob"><span>Light dye</span><input type="color" id="color-blob" value="#22d6bd" aria-label="Light dye color"></label>
+      </div>
 
-        <button id="toggle-ui" class="btn-toggle">TOGGLE UI</button>
-        <button id="reset-visuals" class="btn-reset">RESET SETTINGS</button>
-    </div>
+      <div class="range-field">
+        <div class="range-heading"><label for="flow-rate">Flow rate</label><output id="flow-value" for="flow-rate">0.7</output></div>
+        <input type="range" id="flow-rate" min="0" max="2.5" step="0.1" value="0.7">
+        <div class="range-ends"><span>Still</span><span>Fast</span></div>
+      </div>
 
+      <div class="range-field">
+        <div class="range-heading"><label for="vignette-size">Projection frame</label><output id="frame-value" for="vignette-size">1.2×</output></div>
+        <input type="range" id="vignette-size" min="0.65" max="1.65" step="0.05" value="1.2">
+        <div class="range-ends"><span>Tight</span><span>Wide</span></div>
+      </div>
 
-    <!-- 3D Canvas Container -->
-    <div id="canvas-container"></div>
+      <div class="range-field">
+        <div class="range-heading"><label for="chaos-level">Liquid chaos</label><output id="chaos-value" for="chaos-level">1.0</output></div>
+        <input type="range" id="chaos-level" min="0.1" max="3" step="0.1" value="1">
+        <div class="range-ends"><span>Silky</span><span>Surreal</span></div>
+      </div>
+
+      <div class="panel-actions">
+        <button id="direction-btn" class="secondary-button" type="button" aria-label="Change flow direction">↻ <span>Clockwise</span></button>
+        <button id="reset-visuals" class="text-button" type="button">Reset</button>
+      </div>
+      <p class="panel-hint"><kbd>H</kbd> hide controls <span>·</span> <kbd>F</kbd> fullscreen</p>
+    </aside>
+
+    <button id="show-ui" class="show-controls" type="button" hidden>＋ <span>Controls</span></button>
+    <div class="stir-hint" id="stir-hint">DRAG TO STIR <span>✳</span></div>
+    <div id="error-message" class="error-message" role="alert" hidden></div>
+  </main>
 </body>
-
 </html>

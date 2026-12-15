@@ -1,299 +1,362 @@
-// ✅ Vertex Shader: Standard pass-through
 const vertexShader = `
-    varying vec2 vUv;
-    void main() {
-        gl_Position = vec4(position, 1.0);
-        vUv = uv;
-    }
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position, 1.0);
+  }
 `;
 
-// ✅ Fragment Shader: Direction fixed!
 const fragmentShader = `
-    precision highp float;
+  precision highp float;
+  varying vec2 vUv;
+  uniform float u_time;
+  uniform float u_flowRate;
+  uniform float u_flowDir;
+  uniform float u_frameSize;
+  uniform float u_aspect;
+  uniform float u_chaosLevel;
+  uniform float u_stir;
+  uniform vec2 u_pointer;
+  uniform vec3 u_bgColor;
+  uniform vec3 u_blobColor;
 
-    varying vec2 vUv;
-    
-    uniform float u_time;
-    uniform float u_bassSpeed;
-    uniform float u_vignetteSize; 
-    uniform int u_flowDir; // 1 for CW, -1 for CCW
+  float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
 
-    void main() {
-        // Center UV coordinates around 0,0
-        vec2 uv = vUv * 2.0 - 1.0;
-        
-        // --- VIGNETTE LOGIC (The Frame) ---
-        float dist = length(uv);
-        // Fade out logic based on vignette size slider
-        float vignetteFade = smoothstep(1.5 / u_vignetteSize, 2.0 / u_vignetteSize + 0.8, dist); 
-        
-        // --- ROTATION LOGIC (The Spin) ---
-        // FIXED: Now multiplies angle by flowDirection
-        float angle = u_time * u_bassSpeed * 0.2 * float(u_flowDir); 
-        
-        float s = sin(angle);
-        float c = cos(angle);
-        
-        // Rotate UVs based on bass speed and direction
-        vec2 rotatedUV = vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y) / u_vignetteSize; 
-        
-        // --- ORGANIC PATTERN GENERATION (Trigonometry-based blobs) ---
-        // Create multiple layers of sine waves for organic blob-like shapes
-        
-        float layer1 = sin(rotatedUV.x * 3.0 + rotatedUV.y * 2.0 + u_time * 0.5);
-        float layer2 = sin(rotatedUV.x * 4.0 - rotatedUV.y * 3.0 + u_time * 0.3);
-        float layer3 = sin(rotatedUV.x * 2.0 + rotatedUV.y * 4.0 + u_time * 0.8);
-        
-        // Combine layers to create organic shapes
-        float blobPattern = layer1 + layer2 + layer3;
-        
-        // Add some noise-like randomness
-        float hash = fract(sin(dot(rotatedUV.xy, vec2(12.9898,78.233))) * 43758.5453);
-        float blobPatternNoisy = blobPattern + hash * 0.3;
-        
-        // Threshold to create distinct shapes
-        float shapeMask = step(0.0, blobPatternNoisy);
-        
-        // Add smooth transitions
-        float shapeSmooth = smoothstep(-0.5, 0.5, blobPatternNoisy) * 0.8 + 0.2;
-        
-        // --- COLOR GENERATION (The Blobs) ---
-        
-        // Combine colors: Dark background -> Cyan Liquid -> Bright Highlights
-        vec3 baseColor = vec3(0.05, 0.6, 0.8); // Teal liquid center
-        vec3 darkColor = vec3(0.02, 0.1, 0.2); // Black outer edges
-        
-        // Mix colors based on shape and vignette
-        vec3 finalColor = mix(darkColor, baseColor, shapeSmooth * (1.0 - vignetteFade) + vignetteFade * 0.4);
-        
-        // Add glow effect
-        finalColor += vignetteFade * vec3(0.0, 0.2, 0.5) * 0.3;
-        
-        gl_FragColor = vec4(finalColor, 1.0);
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  float fbm(vec2 p) {
+    float sum = 0.0;
+    float amplitude = 0.5;
+    for (int i = 0; i < 4; i++) {
+      sum += noise(p) * amplitude;
+      p = mat2(1.62, 1.18, -1.18, 1.62) * p;
+      amplitude *= 0.5;
     }
+    return sum;
+  }
+
+  void main() {
+    vec2 screen = vUv * 2.0 - 1.0;
+    vec2 p = vec2(screen.x * u_aspect, screen.y);
+    float motion = 0.035 + u_flowRate * 0.17;
+    float t = u_time * motion * u_flowDir;
+
+    vec2 pointer = vec2((u_pointer.x - 0.5) * 2.0 * u_aspect, (u_pointer.y - 0.5) * 2.0);
+    vec2 fromPointer = p - pointer;
+    float radius = length(fromPointer);
+    float influence = exp(-radius * 4.0) * u_stir;
+    float ripple = sin(radius * 17.0 - u_time * 5.5) * influence * 0.12;
+    p += normalize(fromPointer + vec2(0.0001)) * ripple;
+    p += vec2(-fromPointer.y, fromPointer.x) * influence * 0.18;
+
+    float rotation = t * 0.36;
+    float cs = cos(rotation);
+    float sn = sin(rotation);
+    p = mat2(cs, -sn, sn, cs) * p;
+
+    vec2 drift = vec2(t * 0.26, -t * 0.17);
+    vec2 warp = vec2(
+      fbm(p * 1.25 + drift),
+      fbm(p * 1.25 + vec2(5.2, 1.3) - drift)
+    ) - 0.5;
+    float scale = 1.1 + u_chaosLevel * 0.45;
+    float field = fbm(p * scale + warp * (1.3 + u_chaosLevel * 0.65) + drift);
+    float secondField = fbm(p * (1.55 + u_chaosLevel * 0.8) - warp * 1.2 - drift * 0.7);
+    float dye = smoothstep(0.39, 0.66, field + (secondField - 0.5) * 0.12);
+    float meniscus = 1.0 - smoothstep(0.012, 0.055, abs(field - 0.515));
+
+    vec3 color = mix(u_bgColor, u_blobColor, dye);
+    vec3 pearly = mix(u_blobColor, vec3(0.88, 0.98, 0.91), 0.36);
+    color = mix(color, pearly, meniscus * 0.52);
+    color += u_blobColor * (1.0 - smoothstep(0.0, 0.22, abs(field - 0.515))) * 0.08;
+
+    float distanceToEdge = length(vec2(screen.x, screen.y));
+    float frame = 1.0 - smoothstep(0.96 * u_frameSize, 1.075 * u_frameSize, distanceToEdge);
+    float edgeGlow = exp(-pow((distanceToEdge - 0.94 * u_frameSize) * 21.0, 2.0)) * 0.18;
+    color += u_blobColor * edgeGlow;
+    color *= frame;
+
+    gl_FragColor = vec4(color, 1.0);
+  }
 `;
 
-const State = {
-    isInit: false,
-    bassSensitivity: 2.0, // Starting at 2 for subtle movement
-    timeSpeed: 1.0,
-    vignetteSize: 2.0,
-    audioCtx: null,
-    renderer: null,
-    scene: null,
-    camera: null,
-    mesh: null,
-    material: null,
-    clock: null,
-    flowDirection: 1 // Default Clockwise
+const DEFAULTS = {
+  flowRate: 0.7,
+  frameSize: 1.2,
+  chaosLevel: 1.0,
+  direction: 1,
+  preset: 'midnight',
+  bgColor: '#071c35',
+  blobColor: '#22d6bd'
 };
 
-function setupRenderer() {
-    const canvas = document.createElement('canvas');
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    const container = document.getElementById('canvas-container');
-    if (!container) return null;
-    container.appendChild(canvas);
+const PRESETS = {
+  midnight: { bgColor: '#071c35', blobColor: '#22d6bd' },
+  ultraviolet: { bgColor: '#170c36', blobColor: '#dd56d7' },
+  heatwave: { bgColor: '#35121d', blobColor: '#ffb347' }
+};
 
-    State.renderer = new THREE.WebGLRenderer({
-        canvas: canvas,
-        antialias: false,
-        preserveDrawingBuffer: false
-    });
+const State = {
+  renderer: null,
+  scene: null,
+  camera: null,
+  material: null,
+  clock: null,
+  isInit: false,
+  pointerDown: false,
+  pointer: { x: -10, y: -10 },
+  stir: 0,
+  settings: { ...DEFAULTS }
+};
 
-    State.renderer.setClearColor(0x000000);
-    State.renderer.setSize(canvas.width, canvas.height);
-    return State.renderer;
+function restoreSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('liqlight-settings') || '{}');
+    State.settings = { ...DEFAULTS, ...saved };
+    if (!PRESETS[State.settings.preset] && State.settings.preset !== 'custom') {
+      State.settings = { ...DEFAULTS };
+    }
+  } catch {
+    State.settings = { ...DEFAULTS };
+  }
 }
 
-function setupCameraAndMesh(renderer) {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const aspect = width / height;
-    const frustumSize = 2.0;
+function persistSettings() {
+  try {
+    localStorage.setItem('liqlight-settings', JSON.stringify(State.settings));
+  } catch {
+    // Private browsing or storage restrictions should not interrupt the show.
+  }
+}
 
-    State.camera = new THREE.OrthographicCamera(
-        -frustumSize * aspect, frustumSize * aspect, frustumSize, -frustumSize, 0.1, 1000.0
-    );
+function updateUniforms() {
+  if (!State.material) return;
+  const { flowRate, frameSize, chaosLevel, direction, bgColor, blobColor } = State.settings;
+  const uniforms = State.material.uniforms;
+  uniforms.u_flowRate.value = Number(flowRate);
+  uniforms.u_frameSize.value = Number(frameSize);
+  uniforms.u_chaosLevel.value = Number(chaosLevel);
+  uniforms.u_flowDir.value = Number(direction);
+  uniforms.u_bgColor.value.set(bgColor);
+  uniforms.u_blobColor.value.set(blobColor);
+}
 
-    State.camera.position.z = 2.0;
+function syncControls() {
+  const { flowRate, frameSize, chaosLevel, direction, preset, bgColor, blobColor } = State.settings;
+  document.getElementById('flow-rate').value = flowRate;
+  document.getElementById('vignette-size').value = frameSize;
+  document.getElementById('chaos-level').value = chaosLevel;
+  document.getElementById('chaos-value').value = Number(chaosLevel).toFixed(1);
+  document.getElementById('preset-select').value = preset;
+  document.getElementById('color-bg').value = bgColor;
+  document.getElementById('color-blob').value = blobColor;
+  document.getElementById('flow-value').value = Number(flowRate).toFixed(1);
+  document.getElementById('frame-value').value = `${Number(frameSize).toFixed(1)}×`;
+  const directionButton = document.getElementById('direction-btn');
+  directionButton.innerHTML = `${direction === 1 ? '↻' : '↺'} <span>${direction === 1 ? 'Clockwise' : 'Counter-clockwise'}</span>`;
+  directionButton.setAttribute('aria-label', `Change flow direction. Current: ${direction === 1 ? 'clockwise' : 'counter-clockwise'}`);
+}
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#000000');
+function setupRenderer() {
+  const host = document.getElementById('canvas-container');
+  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor('#05070d', 1);
+  host.replaceChildren(renderer.domElement);
+  State.renderer = renderer;
 
-    // Plane Geometry that fills the orthographic view
-    const geometry = new THREE.PlaneGeometry(4 * frustumSize, 2 * frustumSize);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      u_time: { value: 0 },
+      u_flowRate: { value: Number(State.settings.flowRate) },
+      u_flowDir: { value: Number(State.settings.direction) },
+      u_frameSize: { value: Number(State.settings.frameSize) },
+      u_aspect: { value: window.innerWidth / window.innerHeight },
+      u_chaosLevel: { value: Number(State.settings.chaosLevel) },
+      u_stir: { value: 0 },
+      u_pointer: { value: new THREE.Vector2(-10, -10) },
+      u_bgColor: { value: new THREE.Color(State.settings.bgColor) },
+      u_blobColor: { value: new THREE.Color(State.settings.blobColor) }
+    },
+    vertexShader,
+    fragmentShader,
+    depthWrite: false,
+    depthTest: false
+  });
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+  State.scene = scene;
+  State.camera = camera;
+  State.material = material;
+  State.clock = new THREE.Clock();
+  syncControls();
+  updateUniforms();
+  attachPointerControls(renderer.domElement);
+}
 
-    State.material = new THREE.ShaderMaterial({
-        uniforms: {
-            u_time: { value: 0.0 },
-            u_bassSpeed: { value: 0.0 },
-            u_vignetteSize: { value: State.vignetteSize },
-            u_flowDir: { value: State.flowDirection }
-        },
-        vertexShader: vertexShader,
-        fragmentShader: fragmentShader,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        transparent: false
-    });
+function attachPointerControls(canvas) {
+  canvas.addEventListener('pointerdown', (event) => {
+    State.pointerDown = true;
+    State.stir = 1;
+    if (State.material) State.material.uniforms.u_stir.value = 1;
+    canvas.setPointerCapture(event.pointerId);
+    updatePointer(event);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (State.pointerDown) updatePointer(event);
+  });
+  const release = () => { State.pointerDown = false; };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('lostpointercapture', release);
+}
 
-    State.mesh = new THREE.Mesh(geometry, State.material);
-    State.scene = scene;
-    State.scene.add(State.mesh);
+function updatePointer(event) {
+  const rect = State.renderer.domElement.getBoundingClientRect();
+  State.pointer.x = (event.clientX - rect.left) / rect.width;
+  State.pointer.y = 1 - (event.clientY - rect.top) / rect.height;
+  if (State.material) State.material.uniforms.u_pointer.value.set(State.pointer.x, State.pointer.y);
+  State.stir = Math.max(State.stir, 0.72);
+}
 
-    return { scene: State.scene, camera: State.camera };
+function setPanelVisible(visible) {
+  document.getElementById('ui-layer').hidden = !visible;
+  document.getElementById('show-ui').hidden = visible;
 }
 
 function setupInputs() {
-    // 1. Vignette Slider
-    const vignetteSizeInput = document.getElementById('vignette-size');
-    if (vignetteSizeInput) {
-        vignetteSizeInput.addEventListener('input', (e) => {
-            State.vignetteSize = parseFloat(e.target.value);
-            if (State.material) {
-                State.material.uniforms.u_vignetteSize.value = State.vignetteSize;
-            }
-        });
-    }
+  const flowInput = document.getElementById('flow-rate');
+  const frameInput = document.getElementById('vignette-size');
+  const presetInput = document.getElementById('preset-select');
+  const bgInput = document.getElementById('color-bg');
+  const blobInput = document.getElementById('color-blob');
 
-    // 2. Bass/Speed Slider (Controls Blob Movement)
-    const bassInput = document.getElementById('bass-sens');
-    if (bassInput) {
-        bassInput.addEventListener('input', (e) => {
-            const val = parseFloat(e.target.value);
-            State.bassSensitivity = val;
-            console.log('Bass/Speed changed:', val);
-            // Pass this directly to the shader
-            if (State.material) {
-                State.material.uniforms.u_bassSpeed.value = val * 0.15;
-            }
-        });
-    }
-
-    // 3. Flow Direction Buttons (FIXED TO WORK NOW)
-    const dir1Btn = document.getElementById('dir-1');
-    if (dir1Btn) {
-        dir1Btn.addEventListener('click', () => {
-            State.flowDirection = 1;
-            console.log('Flow: Clockwise');
-            if (State.material) State.material.uniforms.u_flowDir.value = 1;
-        });
-    }
-
-    const dir2Btn = document.getElementById('dir-2');
-    if (dir2Btn) {
-        dir2Btn.addEventListener('click', () => {
-            State.flowDirection = -1;
-            console.log('Flow: Counter-Clockwise');
-            if (State.material) State.material.uniforms.u_flowDir.value = -1;
-        });
-    }
-
-    // 4. UI Controls (Fixed variable declaration here)
-    const toggleBtn = document.getElementById('toggle-ui');
-    if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => {
-            const uiLayer = document.getElementById('ui-layer');
-            uiLayer.style.display = uiLayer.style.display === 'none' ? 'block' : 'none';
-        });
-    }
-
-    const resetBtn = document.getElementById('reset-visuals');
-    if (resetBtn) {
-        resetBtn.addEventListener('click', () => {
-            State.bassSensitivity = 2.0;
-            State.vignetteSize = 2.0;
-            vignetteSizeInput.value = 2.0;
-            bassInput.value = 2;
-            if (State.material) {
-                State.material.uniforms.u_bassSpeed.value = 0.3;
-                State.material.uniforms.u_vignetteSize.value = 2.0;
-            }
-        });
-    }
+  flowInput.addEventListener('input', () => {
+    State.settings.flowRate = Number(flowInput.value);
+    document.getElementById('flow-value').value = Number(flowInput.value).toFixed(1);
+    updateUniforms();
+    persistSettings();
+  });
+  frameInput.addEventListener('input', () => {
+    State.settings.frameSize = Number(frameInput.value);
+    document.getElementById('frame-value').value = `${Number(frameInput.value).toFixed(1)}×`;
+    updateUniforms();
+    persistSettings();
+  });
+  const chaosInput = document.getElementById('chaos-level');
+  chaosInput.addEventListener('input', () => {
+    State.settings.chaosLevel = Number(chaosInput.value);
+    document.getElementById('chaos-value').value = Number(chaosInput.value).toFixed(1);
+    updateUniforms();
+    persistSettings();
+  });
+  presetInput.addEventListener('change', () => {
+    const colors = PRESETS[presetInput.value];
+    State.settings.preset = presetInput.value;
+    if (colors) Object.assign(State.settings, colors);
+    syncControls();
+    updateUniforms();
+    persistSettings();
+  });
+  for (const input of [bgInput, blobInput]) {
+    input.addEventListener('input', () => {
+      State.settings.preset = 'custom';
+      State.settings.bgColor = bgInput.value;
+      State.settings.blobColor = blobInput.value;
+      presetInput.value = 'custom';
+      updateUniforms();
+      persistSettings();
+    });
+  }
+  document.getElementById('direction-btn').addEventListener('click', () => {
+    State.settings.direction *= -1;
+    syncControls();
+    updateUniforms();
+    persistSettings();
+  });
+  document.getElementById('reset-visuals').addEventListener('click', () => {
+    State.settings = { ...DEFAULTS };
+    syncControls();
+    updateUniforms();
+    persistSettings();
+  });
+  document.getElementById('toggle-ui').addEventListener('click', () => setPanelVisible(false));
+  document.getElementById('show-ui').addEventListener('click', () => setPanelVisible(true));
+  document.getElementById('start-btn').addEventListener('click', startShow);
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.target.matches('input, select, textarea, button')) return;
+    if (event.key.toLowerCase() === 'h') setPanelVisible(document.getElementById('ui-layer').hidden);
+    if (event.key.toLowerCase() === 'f') toggleFullscreen();
+  });
+  document.getElementById('stage').addEventListener('pointerdown', () => {
+    document.getElementById('stir-hint').classList.add('fade');
+  }, { once: true });
 }
 
 function handleResize() {
-    if (!State.camera || !State.renderer) return;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const aspect = width / height;
-    const frustumSize = 2.0;
-
-    State.camera.left = -frustumSize * aspect;
-    State.camera.right = frustumSize * aspect;
-    State.camera.top = frustumSize;
-    State.camera.bottom = -frustumSize;
-    State.camera.updateProjectionMatrix();
-    State.renderer.setSize(width, height);
+  if (!State.renderer || !State.camera || !State.material) return;
+  State.renderer.setSize(window.innerWidth, window.innerHeight);
+  State.material.uniforms.u_aspect.value = window.innerWidth / window.innerHeight;
 }
 
-function initClock() {
-    State.clock = new THREE.Clock();
-}
-
-// Animation Loop
 function animate() {
-    requestAnimationFrame(animate);
-
-    const elapsedTime = State.clock.getElapsedTime();
-
-    // Update Shader Time
-    if (State.material) {
-        State.material.uniforms.u_time.value = elapsedTime;
-    }
-
-    if (State.scene && State.camera && State.renderer) {
-        State.renderer.render(State.scene, State.camera);
-    }
+  requestAnimationFrame(animate);
+  if (!State.material) return;
+  const uniforms = State.material.uniforms;
+  uniforms.u_time.value = State.clock.getElapsedTime();
+  uniforms.u_stir.value = THREE.MathUtils.damp(uniforms.u_stir.value, State.pointerDown ? 1 : 0, 4.5, 1 / 60);
+  if (State.scene && State.camera && State.renderer) {
+    State.renderer.render(State.scene, State.camera);
+  }
 }
 
-function init() {
-    try {
-        console.log('🚀 Starting Phase 2 Initialization...');
-        const renderer = setupRenderer();
-        const { scene, camera } = setupCameraAndMesh(renderer);
-
-        State.scene = scene;
-        State.camera = camera;
-
-        const uiLayer = document.getElementById('ui-layer');
-        if (uiLayer) {
-            setupInputs(); // Only called once
-        }
-
-        initClock();
-        animate();
-
-        // Remove Loading Screens
-        const loader = document.getElementById('loader');
-        if (loader) loader.style.display = 'none';
-
-        const startScreen = document.getElementById('start-screen');
-        if (startScreen) startScreen.style.display = 'none';
-
-        uiLayer.style.display = 'block';
-
-    } catch (err) {
-        console.error('❌ Initialization failed:', err);
-    }
+function startShow() {
+  if (State.isInit) return;
+  try {
+    if (!window.THREE) throw new Error('Three.js could not be loaded. Check your connection and reload the page.');
+    setupRenderer();
+    State.isInit = true;
+    animate();
+    document.getElementById('start-screen').classList.add('leaving');
+    document.getElementById('ui-layer').hidden = false;
+    window.setTimeout(() => {
+      document.getElementById('start-screen').hidden = true;
+    }, 850);
+    window.setTimeout(() => document.getElementById('stir-hint').classList.add('fade'), 6500);
+  } catch (error) {
+    const message = document.getElementById('error-message');
+    message.textContent = error.message || 'Unable to start the visualizer.';
+    message.hidden = false;
+    console.error('Liquid Light initialization failed:', error);
+  }
 }
 
-window.addEventListener('resize', handleResize);
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.();
+  }
+}
 
-document.getElementById('start-btn').addEventListener('click', () => {
-    if (!State.isInit) {
-        State.isInit = true;
-        init();
-
-        // Audio Context Setup
-        try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (window.AudioContext && !State.audioCtx) {
-                State.audioCtx = new AudioContext();
-            }
-        } catch (err) { console.log("Audio not supported"); }
-    }
+document.addEventListener('DOMContentLoaded', () => {
+  restoreSettings();
+  syncControls();
+  setupInputs();
 });

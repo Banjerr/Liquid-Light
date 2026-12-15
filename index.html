@@ -11,6 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./index.css">
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
+  <script src="./drop-gesture.js" defer></script>
   <script src="./index.js" defer></script>
 </head>
 <body>
@@ -29,7 +30,7 @@
       <div class="start-card">
         <p class="eyebrow">AN ANALOG DREAM, IN MOTION</p>
         <h1 id="welcome-title">Let it<br><em>flow.</em></h1>
-        <p class="intro">A little oil, a little light. Drag across the frame to stir the color.</p>
+        <p class="intro">Tap to drop dye. Press and drag to stir the stage or push drops through the flow.</p>
         <button id="start-btn" class="primary-button" type="button">
           <span class="play-icon" aria-hidden="true">▶</span> Enter the show
         </button>
@@ -83,7 +84,7 @@
     </aside>
 
     <button id="show-ui" class="show-controls" type="button" hidden>＋ <span>Controls</span></button>
-    <div class="stir-hint" id="stir-hint">DRAG TO STIR <span>✳</span></div>
+    <div class="stir-hint" id="stir-hint">TAP TO DROP · DRAG TO STIR / PUSH DYE <span>✳</span></div>
     <div id="error-message" class="error-message" role="alert" hidden></div>
   </main>
 </body>

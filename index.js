@@ -19,6 +19,7 @@ const fragmentShader = `
   uniform vec2 u_pointer;
   uniform vec3 u_bgColor;
   uniform vec3 u_blobColor;
+  uniform vec4 u_drops[12];
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -48,33 +49,62 @@ const fragmentShader = `
     return sum;
   }
 
+  vec2 flowSpace(vec2 point, float t, float stirAmount) {
+    vec2 pointer = vec2((u_pointer.x - 0.5) * 2.0 * u_aspect, (u_pointer.y - 0.5) * 2.0);
+    vec2 fromPointer = point - pointer;
+    float pointerRadius = length(fromPointer);
+    float influence = exp(-pointerRadius * 4.0) * stirAmount;
+    float ripple = sin(pointerRadius * 17.0 - u_time * 5.5) * influence * 0.12;
+    point += fromPointer / (pointerRadius + 0.01) * ripple;
+    point += vec2(-fromPointer.y, fromPointer.x) * influence * 0.18;
+
+    float rotation = t * 0.36;
+    float cs = cos(rotation);
+    float sn = sin(rotation);
+    point = mat2(cs, -sn, sn, cs) * point;
+    return point + vec2(t * 0.26, -t * 0.17);
+  }
+
   void main() {
     vec2 screen = vUv * 2.0 - 1.0;
     vec2 p = vec2(screen.x * u_aspect, screen.y);
     float motion = 0.035 + u_flowRate * 0.17;
     float t = u_time * motion * u_flowDir;
+    vec2 flowPosition = flowSpace(p, t, u_stir);
+    float dropInk = 0.0;
+    float dropRim = 0.0;
 
-    vec2 pointer = vec2((u_pointer.x - 0.5) * 2.0 * u_aspect, (u_pointer.y - 0.5) * 2.0);
-    vec2 fromPointer = p - pointer;
-    float radius = length(fromPointer);
-    float influence = exp(-radius * 4.0) * u_stir;
-    float ripple = sin(radius * 17.0 - u_time * 5.5) * influence * 0.12;
-    p += normalize(fromPointer + vec2(0.0001)) * ripple;
-    p += vec2(-fromPointer.y, fromPointer.x) * influence * 0.18;
-
-    float rotation = t * 0.36;
-    float cs = cos(rotation);
-    float sn = sin(rotation);
-    p = mat2(cs, -sn, sn, cs) * p;
+    for (int i = 0; i < 12; i++) {
+      vec4 drop = u_drops[i];
+      float dropEnabled = step(0.0001, drop.w);
+      float age = max(u_time - drop.z, 0.0);
+      float fade = exp(-age * 0.045) * dropEnabled;
+      vec2 dropPosition = vec2((drop.x - 0.5) * 2.0 * u_aspect, (drop.y - 0.5) * 2.0);
+      float birthFlow = drop.z * motion * u_flowDir;
+      vec2 center = flowSpace(dropPosition, birthFlow, 0.0);
+      vec2 fromDrop = flowPosition - center;
+      float distanceToDrop = length(fromDrop);
+      float dropRadius = drop.w * (1.0 + age * 0.025);
+      float seed = float(i) * 5.17;
+      float edgeNoise = noise(fromDrop * 18.0 + vec2(t * 0.24 + seed, -t * 0.17 - seed));
+      float edgeDetail = noise(fromDrop * 31.0 + vec2(-t * 0.13 + seed, t * 0.19 + seed));
+      float irregularity = ((edgeNoise - 0.5) * 0.72 + (edgeDetail - 0.5) * 0.34) * dropRadius;
+      float warpedDistance = distanceToDrop + irregularity;
+      float body = (1.0 - smoothstep(dropRadius * 0.54, dropRadius * 1.22, warpedDistance)) * fade;
+      float rim = exp(-pow((warpedDistance - dropRadius) * 32.0, 2.0)) * fade;
+      dropInk = 1.0 - (1.0 - dropInk) * (1.0 - body * 0.88);
+      dropRim = max(dropRim, rim);
+      flowPosition += fromDrop / (distanceToDrop + 0.01) * body * 0.035;
+    }
 
     vec2 drift = vec2(t * 0.26, -t * 0.17);
     vec2 warp = vec2(
-      fbm(p * 1.25 + drift),
-      fbm(p * 1.25 + vec2(5.2, 1.3) - drift)
+      fbm(flowPosition * 1.25 + drift),
+      fbm(flowPosition * 1.25 + vec2(5.2, 1.3) - drift)
     ) - 0.5;
     float scale = 1.1 + u_chaosLevel * 0.45;
-    float field = fbm(p * scale + warp * (1.3 + u_chaosLevel * 0.65) + drift);
-    float secondField = fbm(p * (1.55 + u_chaosLevel * 0.8) - warp * 1.2 - drift * 0.7);
+    float field = fbm(flowPosition * scale + warp * (1.3 + u_chaosLevel * 0.65) + drift);
+    float secondField = fbm(flowPosition * (1.55 + u_chaosLevel * 0.8) - warp * 1.2 - drift * 0.7);
     float dye = smoothstep(0.39, 0.66, field + (secondField - 0.5) * 0.12);
     float meniscus = 1.0 - smoothstep(0.012, 0.055, abs(field - 0.515));
 
@@ -82,6 +112,8 @@ const fragmentShader = `
     vec3 pearly = mix(u_blobColor, vec3(0.88, 0.98, 0.91), 0.36);
     color = mix(color, pearly, meniscus * 0.52);
     color += u_blobColor * (1.0 - smoothstep(0.0, 0.22, abs(field - 0.515))) * 0.08;
+    color = mix(color, u_blobColor, clamp(dropInk * 0.84, 0.0, 0.84));
+    color = mix(color, pearly, clamp(dropRim * 0.68, 0.0, 0.68));
 
     float distanceToEdge = length(vec2(screen.x, screen.y));
     float frame = 1.0 - smoothstep(0.96 * u_frameSize, 1.075 * u_frameSize, distanceToEdge);
@@ -109,6 +141,8 @@ const PRESETS = {
   heatwave: { bgColor: '#35121d', blobColor: '#ffb347' }
 };
 
+const DROP_LIMIT = 12;
+
 const State = {
   renderer: null,
   scene: null,
@@ -118,6 +152,8 @@ const State = {
   isInit: false,
   pointerDown: false,
   pointer: { x: -10, y: -10 },
+  gesture: null,
+  drops: [],
   stir: 0,
   settings: { ...DEFAULTS }
 };
@@ -191,6 +227,7 @@ function setupRenderer() {
       u_chaosLevel: { value: Number(State.settings.chaosLevel) },
       u_stir: { value: 0 },
       u_pointer: { value: new THREE.Vector2(-10, -10) },
+      u_drops: { value: Array.from({ length: DROP_LIMIT }, () => new THREE.Vector4(-10, -10, 0, 0)) },
       u_bgColor: { value: new THREE.Color(State.settings.bgColor) },
       u_blobColor: { value: new THREE.Color(State.settings.blobColor) }
     },
@@ -209,21 +246,61 @@ function setupRenderer() {
   attachPointerControls(renderer.domElement);
 }
 
+function syncDropUniforms() {
+  if (!State.material) return;
+  const uniforms = State.material.uniforms.u_drops.value;
+  for (let i = 0; i < DROP_LIMIT; i += 1) {
+    const drop = State.drops[i];
+    uniforms[i].set(drop ? drop.x : -10, drop ? drop.y : -10, drop ? drop.born : 0, drop ? drop.radius : 0);
+  }
+  State.material.uniformsNeedUpdate = true;
+}
+
+function spawnDrop(x, y) {
+  const now = State.material.uniforms.u_time.value;
+  State.drops = State.drops.filter((drop) => now - drop.born < 55);
+  if (State.drops.length >= DROP_LIMIT) State.drops.shift();
+  State.drops.push({ x, y, born: now, radius: 0.04 + Math.random() * 0.025 });
+  syncDropUniforms();
+}
+
 function attachPointerControls(canvas) {
   canvas.addEventListener('pointerdown', (event) => {
     State.pointerDown = true;
+    State.gesture = {
+      startedAt: performance.now(),
+      startX: event.clientX,
+      startY: event.clientY,
+      maxMovement: 0
+    };
     State.stir = 1;
     if (State.material) State.material.uniforms.u_stir.value = 1;
     canvas.setPointerCapture(event.pointerId);
     updatePointer(event);
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (State.pointerDown) updatePointer(event);
+    if (!State.pointerDown || !State.gesture) return;
+    const movement = Math.hypot(event.clientX - State.gesture.startX, event.clientY - State.gesture.startY);
+    State.gesture.maxMovement = Math.max(State.gesture.maxMovement, movement);
+    updatePointer(event);
   });
-  const release = () => { State.pointerDown = false; };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
-  canvas.addEventListener('lostpointercapture', release);
+  canvas.addEventListener('pointerup', (event) => {
+    const gesture = State.gesture;
+    State.pointerDown = false;
+    State.gesture = null;
+    if (!gesture) return;
+    updatePointer(event);
+    const movement = Math.max(gesture.maxMovement, Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY));
+    if (shouldCreateDrop(performance.now() - gesture.startedAt, movement)) {
+      spawnDrop(State.pointer.x, State.pointer.y);
+    }
+  });
+  const cancel = () => {
+    State.pointerDown = false;
+    State.gesture = null;
+  };
+  canvas.addEventListener('pointercancel', cancel);
+  canvas.addEventListener('lostpointercapture', cancel);
 }
 
 function updatePointer(event) {

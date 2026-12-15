@@ -24,6 +24,15 @@ test('the shader uses coherent flow fields and a bounded pointer stir uniform', 
   assert.match(js, /uniform\s+float\s+u_chaosLevel/);
 });
 
+test('background and drops share the same moving liquid-space transform', () => {
+  assert.match(js, /vec2\s+flowSpace\s*\(/);
+  assert.match(js, /vec2\s+flowPosition\s*=\s*flowSpace\(p,\s*t,\s*u_stir\)/);
+  assert.match(js, /float\s+birthFlow\s*=\s*drop\.z\s*\*\s*motion\s*\*\s*u_flowDir/);
+  assert.match(js, /vec2\s+center\s*=\s*flowSpace\(dropPosition,\s*birthFlow,\s*0\.0\)/);
+  assert.doesNotMatch(js, /function\s+updateDropMotion\s*\(/);
+  assert.doesNotMatch(js, /applyDropDrag\(/);
+});
+
 test('settings are restored and updated through a single change handler', () => {
   assert.match(js, /localStorage\.getItem\(['"]liqlight-settings['"]\)/);
   assert.match(js, /localStorage\.setItem\(['"]liqlight-settings['"]/);
